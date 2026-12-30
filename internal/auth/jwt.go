@@ -3,11 +3,11 @@ package auth
 
 import (
 	"crypto/rsa"
+	"errors"
 	"os"
 	"time"
 
 	"onprem_release/internal/model"
-	"onprem_release/internal/todo"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -53,9 +53,59 @@ func LoadKeys(privPath, pubPath string) error {
 // Test it with: go test ./internal/auth -run Token -v
 
 func GenerateToken(user *model.User, ttl time.Duration) (string, error) {
-	return "", todo.ErrNotImplemented
+	if privateKey == nil {
+		return "", errors.New("private key not loaded")
+	}
+
+	now := time.Now()
+
+	claims := &Claims{
+		UserID:   user.ID,
+		Username: user.Username,
+		Role:     user.Role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt:  jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+
+	return token.SignedString(privateKey)
+}
+
+func keyFunc(token *jwt.Token) (interface{}, error) {
+	if token.Method != jwt.SigningMethodRS256 {
+		return nil, errors.New("unexpected signing method")
+	}
+
+	if publicKey == nil {
+		return nil, errors.New("public key not loaded")
+	}
+
+	return publicKey, nil
 }
 
 func ValidateToken(tokenString string) (*Claims, error) {
-	return nil, todo.ErrNotImplemented
+	if publicKey == nil {
+		return nil, errors.New("public key not loaded")
+	}
+
+	token, err := jwt.ParseWithClaims(
+		tokenString,
+		&Claims{},
+		keyFunc,
+		jwt.WithValidMethods([]string{"RS256"}),
+	)
+
+	if err != nil {
+		return nil, err
+	}
+
+	claims, ok := token.Claims.(*Claims)
+	if !ok || !token.Valid {
+		return nil, errors.New("invalid token")
+	}
+
+	return claims, nil
 }
