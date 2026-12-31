@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"onprem_release/internal/model"
+
+	"github.com/jackc/pgx/v5"
 )
 
 // The five queries below are YOURS. Study ListAuditLogs and LatestRelease in store.go
@@ -21,6 +24,9 @@ func (s *Store) GetUserByUsername(ctx context.Context, username string) (*model.
 	query := `SELECT id, username, password_hash, role FROM USERS where username=$1`
 	err := s.DB.QueryRow(ctx, query, username).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return user, nil
@@ -32,6 +38,9 @@ func (s *Store) GetUserByID(ctx context.Context, id int) (*model.User, error) {
 	query := `SELECT id, username, password_hash, role FROM USERS where id=$1`
 	err := s.DB.QueryRow(ctx, query, id).Scan(&user.ID, &user.Username, &user.PasswordHash, &user.Role)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	return user, nil
@@ -45,6 +54,9 @@ func (s *Store) AllParticipants(ctx context.Context) ([]model.Participant, error
 
 	rows, err := s.DB.Query(ctx, query)
 	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
 		return nil, err
 	}
 	defer rows.Close()

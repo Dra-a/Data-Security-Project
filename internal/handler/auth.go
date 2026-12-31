@@ -1,32 +1,116 @@
 package handler
 
 import (
+	"errors"
 	"net/http"
+	"sync"
+	"time"
 
+	"onprem_release/internal/auth"
 	"onprem_release/internal/httpx"
+	"onprem_release/internal/model"
+	"onprem_release/internal/store"
 )
 
-// TASK A1 — login.
-//
-// POST /api/v1/login   {"username": "...", "password": "..."}
-//
-//  1. Read the body (httpx.DecodeJSON); a missing field -> 400.
-//  2. Tell the audit middleware which username was attempted:
-//       if info := model.AuditInfoFromContext(r.Context()); info != nil { info.Username = ... }
-//  3. LOCKOUT: after 5 failed attempts in a row for a username, answer 429 for the next
-//     15 minutes for that username, even with the correct password. A successful
-//     login resets the counter. Check the lockout BEFORE checking the password.
-//     A package-level variable is enough, for example:
-//       var (mu sync.Mutex; fails = map[string]int{}; lockedUntil = map[string]time.Time{})
-//     (the mutex is needed because every request runs in its own goroutine).
-//     Count failures for unknown usernames too, otherwise 429 tells which names exist.
-//  4. Find the user (h.Store.GetUserByUsername; store.ErrNotFound means unknown user).
-//     An unknown user and a wrong password must give the SAME answer: 401
-//     {"error": "invalid credentials"}, and should take about the same time
-//     (hint: still run auth.CheckPassword against a dummy hash when the user does not exist).
-//  5. On success: auth.GenerateToken(user, h.Cfg.JWTTTL), set info.UserID, answer 200 {"token": "..."}.
-// Server errors: httpx.ServerError. Never put a password or a token in a log.
-// Check: make run, then make check-api (the login, lockout and audit lines).
+const (
+	maxLoginFailures = 5
+	lockoutDuration  = 15 * time.Minute
+	// dummyHash matches the Argon2id format in internal/auth/password.go so unknown-user
+	// attempts take comparable time to wrong-password attempts.
+	dummyHash = "00000000000000000000000000000000$0000000000000000000000000000000000000000000000000000000000000000"
+)
+
+var (
+	loginMu     sync.Mutex
+	loginFails  = map[string]int{}
+	lockedUntil = map[string]time.Time{}
+)
+
+type loginRequest struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+}
+
+func isLocked(username string, now time.Time) bool {
+	loginMu.Lock()
+	defer loginMu.Unlock()
+	until, ok := lockedUntil[username]
+	if !ok {
+		return false
+	}
+	if now.Before(until) {
+		return true
+	}
+	delete(lockedUntil, username)
+	return false
+}
+
+func recordLoginFailure(username string, now time.Time) {
+	loginMu.Lock()
+	defer loginMu.Unlock()
+	loginFails[username]++
+	if loginFails[username] >= maxLoginFailures {
+		lockedUntil[username] = now.Add(lockoutDuration)
+		loginFails[username] = 0
+	}
+}
+
+func resetLoginFailures(username string) {
+	loginMu.Lock()
+	defer loginMu.Unlock()
+	delete(loginFails, username)
+	delete(lockedUntil, username)
+}
+
+// Login handles POST /api/v1/login (TASK A1).
 func (h *Handler) Login(w http.ResponseWriter, r *http.Request) {
-	httpx.NotImplemented(w, "task A1: Login")
+	var req loginRequest
+	if err := httpx.DecodeJSON(w, r, &req); err != nil || req.Username == "" || req.Password == "" {
+		httpx.Error(w, http.StatusBadRequest, "username and password are required")
+		return
+	}
+
+	info := model.AuditInfoFromContext(r.Context())
+	if info != nil {
+		info.Username = req.Username
+	}
+
+	now := time.Now()
+	if isLocked(req.Username, now) {
+		httpx.Error(w, http.StatusTooManyRequests, "account locked, try again later")
+		return
+	}
+
+	user, err := h.Store.GetUserByUsername(r.Context(), req.Username)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			_ = auth.CheckPassword(req.Password, dummyHash)
+			recordLoginFailure(req.Username, now)
+			httpx.Error(w, http.StatusUnauthorized, "invalid credentials")
+			return
+		}
+		httpx.ServerError(w, err)
+		return
+	}
+
+	if !auth.CheckPassword(req.Password, user.PasswordHash) {
+		recordLoginFailure(req.Username, now)
+		httpx.Error(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+
+	resetLoginFailures(req.Username)
+
+	token, err := auth.GenerateToken(user, h.Cfg.JWTTTL)
+	if err != nil {
+		httpx.ServerError(w, err)
+		return
+	}
+
+	if info != nil {
+		uid := user.ID
+		info.UserID = &uid
+	}
+
+	httpx.JSON(w, http.StatusOK, map[string]string{"token": token})
 }
