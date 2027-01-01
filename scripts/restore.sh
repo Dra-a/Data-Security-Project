@@ -39,7 +39,7 @@ if [ -z "$EXPECTED" ] || [ "$ACTUAL" != "$EXPECTED" ]; then
   exit 1
 fi
 
-if ! gzip -t "$FILE"L; then
+if ! gzip -t "$FILE"; then
   echo "restore refused: corrupted gzip file $FILE" >&2
   exit 1
 fi

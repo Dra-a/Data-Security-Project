@@ -47,7 +47,7 @@ else
     | gzip > "$TMP_FILE"
 fi
 
-gzip -t "$TMP_FILE"
+gzip -dc "$TMP_FILE" >/dev/null
 if ! gzip -dc "$TMP_FILE" | grep -q "CREATE TABLE"; then
   echo "backup failed: dump does not contain CREATE TABLE" >&2
   exit 1
