@@ -3,6 +3,8 @@ package anonymize
 
 import (
 	"fmt"
+	"math"
+	"sort"
 	"strings"
 
 	"onprem_release/internal/model"
@@ -79,5 +81,69 @@ func OccupationGroup(occupation string, groups map[string]string) string {
 // Hints: a map whose key is a struct, len(), sort.Slice, math.Round.
 // Run `go test ./internal/anonymize` until every test passes.
 func Anonymize(rows []model.Participant, rp policy.ReleasePolicy, k, l int) ([]Released, Report) {
-	return nil, Report{} // TODO
+	// Kunci kelompok hanya quasi-identifier, tanpa penyakit.
+	type key struct {
+		age, gender, postal, occupation string
+	}
+
+	// Generalisasi tiap peserta lalu masukkan ke kelompoknya.
+	groups := map[key][]Released{}
+	for _, p := range rows {
+		r := Released{
+			AgeRange:        AgeRange(p.Age, rp.AgeBandWidth),
+			Gender:          p.Gender,
+			PostalPrefix:    PostalPrefix(p.PostalCode, rp.PostalPrefixLen),
+			OccupationGroup: OccupationGroup(p.Occupation, rp.OccupationGroups),
+			HealthCondition: p.HealthCondition,
+		}
+		g := key{r.AgeRange, r.Gender, r.PostalPrefix, r.OccupationGroup}
+		groups[g] = append(groups[g], r)
+	}
+
+	// Simpan hanya kelompok yang lolos k-anonymity dan l-diversity.
+	out := []Released{}
+	rep := Report{KTarget: k, LTarget: l, RowsIn: len(rows)}
+	for _, members := range groups {
+		conditions := map[string]bool{}
+		for _, r := range members {
+			conditions[r.HealthCondition] = true
+		}
+		if len(members) < k || len(conditions) < l {
+			rep.GroupsSuppressed++
+			continue
+		}
+		if rep.GroupsKept == 0 || len(members) < rep.KAchieved {
+			rep.KAchieved = len(members)
+		}
+		if rep.GroupsKept == 0 || len(conditions) < rep.LAchieved {
+			rep.LAchieved = len(conditions)
+		}
+		rep.GroupsKept++
+		out = append(out, members...)
+	}
+
+	rep.RowsOut = len(out)
+	if rep.RowsIn > 0 {
+		pct := float64(rep.RowsIn-rep.RowsOut) / float64(rep.RowsIn) * 100
+		rep.SuppressedPct = math.Round(pct*10) / 10
+	}
+
+	// Urutkan supaya hasilnya selalu sama.
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if a.AgeRange != b.AgeRange {
+			return a.AgeRange < b.AgeRange
+		}
+		if a.Gender != b.Gender {
+			return a.Gender < b.Gender
+		}
+		if a.PostalPrefix != b.PostalPrefix {
+			return a.PostalPrefix < b.PostalPrefix
+		}
+		if a.OccupationGroup != b.OccupationGroup {
+			return a.OccupationGroup < b.OccupationGroup
+		}
+		return a.HealthCondition < b.HealthCondition
+	})
+	return out, rep
 }
