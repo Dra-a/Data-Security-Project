@@ -2,6 +2,8 @@
 package anonymize
 
 import (
+	"fmt"
+
 	"onprem_release/internal/model"
 	"onprem_release/internal/policy"
 )
@@ -30,13 +32,17 @@ type Report struct {
 }
 
 // TASK R1 — generalize an age into a band of the given width, aligned at 0.
-//   AgeRange(34, 10) = "30-39"      AgeRange(34, 20) = "20-39"      AgeRange(0, 10) = "0-9"
+//
+//	AgeRange(34, 10) = "30-39"      AgeRange(34, 20) = "20-39"      AgeRange(0, 10) = "0-9"
 func AgeRange(age, width int) string {
-	return "" // TODO
+	low := age / width * width
+	return fmt.Sprintf("%d-%d", low, low+width-1)
 }
 
 // TASK R2 — keep the first n characters of a postal code and mask the rest with "*".
-//   PostalPrefix("40257", 3) = "402**"     PostalPrefix("40257", 0) = "*****"
+//
+//	PostalPrefix("40257", 3) = "402**"     PostalPrefix("40257", 0) = "*****"
+//
 // A code that is not longer than n is returned unchanged ("402", 3 -> "402").
 func PostalPrefix(code string, n int) string {
 	return "" // TODO
@@ -58,9 +64,9 @@ func OccupationGroup(occupation string, groups map[string]string) string {
 //  3. Keep a group only if it has at least k rows (k-anonymity) AND at least l
 //     DISTINCT health conditions (l-diversity). Otherwise suppress (drop) the whole group.
 //  4. Return the kept rows and a Report:
-//       KAchieved = size of the smallest kept group, LAchieved = fewest distinct conditions in a kept group,
-//       RowsIn / RowsOut, GroupsKept / GroupsSuppressed,
-//       SuppressedPct = (RowsIn-RowsOut)/RowsIn*100 rounded to 1 decimal (0 when RowsIn is 0).
+//     KAchieved = size of the smallest kept group, LAchieved = fewest distinct conditions in a kept group,
+//     RowsIn / RowsOut, GroupsKept / GroupsSuppressed,
+//     SuppressedPct = (RowsIn-RowsOut)/RowsIn*100 rounded to 1 decimal (0 when RowsIn is 0).
 //  5. The returned slice is never nil (use []Released{}), and sorted so the result is the same every time.
 //
 // Hints: a map whose key is a struct, len(), sort.Slice, math.Round.
