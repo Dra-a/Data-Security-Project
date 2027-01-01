@@ -55,7 +55,10 @@ func PostalPrefix(code string, n int) string {
 // TASK R3 — map an occupation to its group using the policy map;
 // an occupation that is not in the map becomes "other".
 func OccupationGroup(occupation string, groups map[string]string) string {
-	return "" // TODO
+	if group, ok := groups[occupation]; ok {
+		return group
+	}
+	return "other"
 }
 
 // TASK R4 — build the release.
