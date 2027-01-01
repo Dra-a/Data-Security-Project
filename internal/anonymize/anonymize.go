@@ -3,6 +3,7 @@ package anonymize
 
 import (
 	"fmt"
+	"strings"
 
 	"onprem_release/internal/model"
 	"onprem_release/internal/policy"
@@ -45,7 +46,10 @@ func AgeRange(age, width int) string {
 //
 // A code that is not longer than n is returned unchanged ("402", 3 -> "402").
 func PostalPrefix(code string, n int) string {
-	return "" // TODO
+	if len(code) <= n {
+		return code
+	}
+	return code[:n] + strings.Repeat("*", len(code)-n)
 }
 
 // TASK R3 — map an occupation to its group using the policy map;
