@@ -48,7 +48,7 @@ RTO_LIMIT=$((RTO_MINUTES * 60))
 
 # 1. RPO check
 AGE_SEC=-1
-EXISTING="$(ls -1t "${BACKUP_DIR}"/backup_*.sql.gz 2>/dev/null | head -n 1 || true)"
+EXISTING="$(ls -1t "${BACKUP_DIR}"/backup_*.sql.gz 2>/dev/null | head -n 1 | tr -d '\r' || true)"
 if [ -n "$EXISTING" ]; then
   NOW_SEC="$(date +%s)"
   MTIME="$(file_mtime "$EXISTING")"
@@ -66,7 +66,7 @@ fi
 
 # 2. Fresh backup & row counts before disaster
 sh scripts/backup.sh
-NEWEST="$(ls -1t "${BACKUP_DIR}"/backup_*.sql.gz | head -n 1)"
+NEWEST="$(ls -1t "${BACKUP_DIR}"/backup_*.sql.gz | head -n 1 | tr -d '\r')"
 PART_BEFORE="$(sql 'SELECT COUNT(*) FROM participants')"
 USER_BEFORE="$(sql 'SELECT COUNT(*) FROM users')"
 echo "PASS  step 2: fresh backup ${NEWEST} (participants=${PART_BEFORE}, users=${USER_BEFORE})"
